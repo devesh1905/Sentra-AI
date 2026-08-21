@@ -157,6 +157,10 @@ app.post('/reset', (req, res) => {
   res.json({ status: 'reset', sessionId });
 });
 
-app.listen(PORT, () => {
-  console.log(`🏥 Sentra Backend server listening on http://localhost:${PORT}`);
-});
+export default app;
+
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`🏥 Sentra Backend server listening on http://localhost:${PORT}`);
+  });
+}
