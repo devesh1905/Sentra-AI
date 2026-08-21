@@ -4,7 +4,7 @@ import ClinicalSummaryPanel from './components/ClinicalSummaryPanel';
 import {
   Stethoscope, Users, Lock, LogOut, UserCheck, Clock, FileText, Building2,
   ShieldAlert, Search, Mic, Activity, Heart, Thermometer, Wind, Send, Bot,
-  Sparkles, AlertTriangle, Download, CheckCircle2, ChevronRight, Globe, Plus, Trash2
+  Sparkles, AlertTriangle, Download, CheckCircle2, ChevronRight, Globe, Plus, Trash2, X
 } from 'lucide-react';
 import { generateIntakePdf, sanitizePdfText } from './utils/generateIntakePdf';
 
@@ -182,6 +182,7 @@ export default function App() {
   const [selectedPatientId, setSelectedPatientId] = useState('sess_849_21');
   const [showNewPatientModal, setShowNewPatientModal] = useState(false);
   const [newPatientNameInput, setNewPatientNameInput] = useState('');
+  const [showDemoBanner, setShowDemoBanner] = useState(true);
 
   // Live Wait Time Ticker State
   const [nowTimestamp, setNowTimestamp] = useState(Date.now());
@@ -1015,10 +1016,40 @@ export default function App() {
             <span>Voice Intake Active</span>
           </div>
 
-          <button className="clinician-login-nav-btn" onClick={() => setShowLoginModal(true)}>
-            <Lock size={14} />
-            <span>Clinician Portal Login</span>
-          </button>
+          <div style={{ position: 'relative' }}>
+            <button className="clinician-login-nav-btn" onClick={() => setShowLoginModal(true)}>
+              <Lock size={14} />
+              <span>Clinician Portal Login</span>
+            </button>
+
+            {showDemoBanner && (
+              <div className="clinician-demo-popup">
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                  <Sparkles size={15} color="#0F6B5C" style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <div style={{ fontSize: '0.78rem', color: '#1A2421', lineHeight: '1.4' }}>
+                    <strong>Demo Tip:</strong> Open the <strong>Clinician Portal</strong> for live receptionist intake & doctor dashboard!
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDemoBanner(false)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#5C6B64',
+                      cursor: 'pointer',
+                      padding: '2px',
+                      marginLeft: '4px',
+                      display: 'flex',
+                      alignItems: 'center'
+                    }}
+                    title="Dismiss"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

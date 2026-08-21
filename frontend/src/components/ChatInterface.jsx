@@ -82,13 +82,15 @@ export default function ChatInterface({
   const [tempUnit, setTempUnit] = useState('°F');
   const [isListening, setIsListening] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(true);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(true); // Voice OFF by default
+  const [usedMicForLastMsg, setUsedMicForLastMsg] = useState(false);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [isChatExpanded, setIsChatExpanded] = useState(false);
 
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
   const currentAudioRef = useRef(null);
+  const inputMessageRef = useRef('');
 
   const currentLang = selectedLanguage || 'en';
   const intakeQuestions = INTAKE_QUESTIONS_BY_LANG[currentLang] || INTAKE_QUESTIONS_BY_LANG.en;
@@ -123,6 +125,7 @@ export default function ChatInterface({
           transcript += event.results[i][0].transcript;
         }
         setInputMessage(transcript);
+        inputMessageRef.current = transcript;
       };
 
       recognition.onerror = (event) => {
@@ -132,6 +135,12 @@ export default function ChatInterface({
 
       recognition.onend = () => {
         setIsListening(false);
+        if (inputMessageRef.current.trim()) {
+          const textToSubmit = inputMessageRef.current.trim();
+          inputMessageRef.current = '';
+          setInputMessage('');
+          processSubmission(textToSubmit, true);
+        }
       };
 
       recognitionRef.current = recognition;
@@ -225,13 +234,32 @@ export default function ChatInterface({
   };
 
   useEffect(() => {
-    if (!isClinicianView && messages.length > 0 && selectedLanguage && !isMuted) {
+    if (!isClinicianView && messages.length > 0 && selectedLanguage && usedMicForLastMsg && !isMuted) {
       const lastMsg = messages[messages.length - 1];
       if (lastMsg.role === 'assistant') {
         speakText(lastMsg.content);
       }
     }
-  }, [messages.length, selectedLanguage, isClinicianView, isMuted]);
+  }, [messages.length, selectedLanguage, isClinicianView, isMuted, usedMicForLastMsg]);
+
+  const processSubmission = (text, isFromMic = false) => {
+    if (!text || isLoading || stage === 'done') return;
+
+    if (isFromMic) {
+      setUsedMicForLastMsg(true);
+      setIsMuted(false);
+    } else {
+      setUsedMicForLastMsg(false);
+    }
+
+    if (isIntakePhase && currentQuestion) {
+      onIntakeSubmit(currentQuestion.key, text, tempUnit);
+    } else {
+      onSendMessage(text);
+    }
+    setInputMessage('');
+    inputMessageRef.current = '';
+  };
 
   const toggleListening = () => {
     if (!recognitionRef.current || isClinicianView) return;
@@ -239,8 +267,16 @@ export default function ChatInterface({
     if (isListening) {
       recognitionRef.current.stop();
       setIsListening(false);
+      if (inputMessageRef.current.trim()) {
+        const textToSubmit = inputMessageRef.current.trim();
+        inputMessageRef.current = '';
+        setInputMessage('');
+        processSubmission(textToSubmit, true);
+      }
     } else {
       try {
+        inputMessageRef.current = '';
+        setInputMessage('');
         recognitionRef.current.start();
         setIsListening(true);
       } catch (err) {
@@ -251,35 +287,32 @@ export default function ChatInterface({
 
   const handleSubmit = (e) => {
     if (e) e.preventDefault();
-    if (!inputMessage.trim() || isLoading || stage === 'done') return;
+    const textToSubmit = inputMessage.trim() || inputMessageRef.current.trim();
+    if (!textToSubmit || isLoading || stage === 'done') return;
 
     if (isListening && recognitionRef.current) {
       recognitionRef.current.stop();
       setIsListening(false);
     }
 
-    if (isIntakePhase && currentQuestion) {
-      onIntakeSubmit(currentQuestion.key, inputMessage.trim(), tempUnit);
-    } else {
-      onSendMessage(inputMessage.trim());
-    }
-    setInputMessage('');
+    processSubmission(textToSubmit, false);
   };
 
   const handleGenderSelect = (genderValue) => {
     if (!isIntakePhase) return;
-    onIntakeSubmit('gender', genderValue);
+    processSubmission(genderValue, false);
   };
 
   const handleSkip = () => {
     if (!isIntakePhase || !currentQuestion || currentQuestion.required) return;
     onIntakeSkip(currentQuestion.key);
     setInputMessage('');
+    inputMessageRef.current = '';
   };
 
   const handlePromptClick = (text) => {
     if (isLoading || stage === 'done' || isIntakePhase) return;
-    onSendMessage(text);
+    processSubmission(text, false);
   };
 
   // Extract latest assistant message or intake question label
