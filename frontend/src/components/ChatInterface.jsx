@@ -161,6 +161,17 @@ export default function ChatInterface({
 
       recognition.onerror = (event) => {
         console.warn('Speech recognition error:', event.error);
+        
+        if (event.error === 'not-allowed') {
+          alert('Microphone access was denied. Please allow microphone access in your browser settings (or address bar) to use voice intake.');
+        } else if (event.error === 'network') {
+          alert('A network error occurred. Speech recognition requires an active internet connection to Google servers.');
+        } else if (event.error === 'no-speech') {
+          // just let it naturally turn off, no need to alert for silence
+        } else if (event.error !== 'aborted') {
+          alert(`Speech recognition stopped due to an error: ${event.error}`);
+        }
+
         setIsListening(false);
         stopReceivingResultsRef.current = false;
         handledByToggleRef.current = false;
