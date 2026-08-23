@@ -126,8 +126,8 @@ app.post('/api/tts', async (req, res) => {
   }
 });
 
-// Chat Endpoint
-app.post('/chat', async (req, res) => {
+// Chat Endpoint (both /chat and /api/chat are accepted)
+const chatHandler = async (req, res) => {
   try {
     const { sessionId, message, language } = req.body;
     if (!message && message !== '') {
@@ -140,7 +140,10 @@ app.post('/chat', async (req, res) => {
     console.error('Error in /chat endpoint:', error);
     res.status(500).json({ error: 'Internal Server Error during triage orchestration' });
   }
-});
+};
+
+app.post('/chat', chatHandler);
+app.post('/api/chat', chatHandler);
 
 // Session status endpoint
 app.get('/session/:sessionId', (req, res) => {

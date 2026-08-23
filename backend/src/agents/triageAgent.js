@@ -75,8 +75,7 @@ export async function runTriageAgent(structuredData, rawVitals = {}) {
     result = await generateGeminiJson({
       systemInstruction: SYSTEM_PROMPT,
       prompt: prompt,
-      agentName: 'TriageAgent',
-      maxTokens: 300
+      agentName: 'TriageAgent'
     });
   } catch (error) {
     console.error('[TriageAgent] Error running Gemini:', error);
@@ -134,7 +133,8 @@ export async function runTriageAgent(structuredData, rawVitals = {}) {
   return {
     urgency_level: level,
     suggested_specialist: specialist,
-    reasoning: result.reasoning || `Patient presentation with clinical findings (${combinedRedFlags.join(', ') || severityStr}) requires prompt evaluation.`,
+    reasoning: result.reasoning ||
+      `Patient presented with ${structuredData.chief_complaint || 'reported symptoms'}${combinedRedFlags.length > 0 ? ` and clinical flags (${combinedRedFlags.join(', ')})` : severityStr ? ` rated ${severityStr} severity` : ''}. Prompt clinical assessment recommended.`,
     red_flags: combinedRedFlags,
     disclaimer: "This is a decision-support tool, not a diagnosis. Always consult a licensed clinician."
   };
@@ -184,10 +184,12 @@ function fallbackTriage(structuredData, cleanVitals = {}) {
 
   if (combined.length > 0 || isHighPain) {
     const isEmergency = combined.some(f => f.includes('Hypertensive') || f.includes('Hypothermia'));
+    const chiefComplaint = structuredData.chief_complaint || 'reported symptoms';
+    const flagSummary = combined.length > 0 ? ` with clinical flags (${combined.join(', ')})` : ` rated ${severity} severity`;
     return {
       urgency_level: isEmergency ? 'emergency' : 'urgent',
       suggested_specialist: isEmergency ? 'Emergency Department' : 'Urgent Care Clinic',
-      reasoning: `Patient presented with clinical indicators (${combined.join(', ')}). Prompt clinical assessment recommended.`,
+      reasoning: `Patient presented with ${chiefComplaint}${flagSummary}. Prompt clinical assessment is recommended.`,
       red_flags: combined,
       disclaimer: "This is a decision-support tool, not a diagnosis. Always consult a licensed clinician."
     };

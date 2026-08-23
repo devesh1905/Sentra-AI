@@ -176,7 +176,7 @@ export default function ClinicalSummaryPanel({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '0.82rem' }}>
               <div><strong style={{ color: '#5C6B64' }}>Name:</strong> {demographics.name || 'Not provided'}</div>
               <div><strong style={{ color: '#5C6B64' }}>Age/Gender:</strong> {[demographics.age, demographics.gender].filter(Boolean).join(', ') || 'Not provided'}</div>
-              <div className="vitals-value"><strong>Temp:</strong> {vitals.temp ? `${vitals.temp} ${vitals.tempUnit || '°F'}` : 'Not provided'}</div>
+              <div className="vitals-value"><strong>Temp:</strong> {vitals.temp ? vitals.temp.replace(/°[FC].*/, '') + (vitals.tempUnit || '°F') : 'Not provided'}</div>
               <div className="vitals-value"><strong>BP / Pulse:</strong> {[vitals.bp, vitals.pulse ? `${vitals.pulse} bpm` : null].filter(Boolean).join(' / ') || 'Not provided'}</div>
             </div>
           </div>
@@ -233,7 +233,7 @@ export default function ClinicalSummaryPanel({
             <div><strong style={{ color: '#5C6B64' }}>Name:</strong> {demographics.name || 'Not provided'}</div>
             <div><strong style={{ color: '#5C6B64' }}>Age / Gender:</strong> {[demographics.age ? `${demographics.age}y` : null, demographics.gender].filter(Boolean).join(', ') || 'Not provided'}</div>
             <div className="mono-data"><strong style={{ color: '#5C6B64' }}>Contact:</strong> {demographics.contact || 'Not provided'}</div>
-            <div className="vitals-value"><strong style={{ color: '#5C6B64' }}>Temp:</strong> {vitals.temp ? `${vitals.temp} ${vitals.tempUnit || '°F'}` : 'Not provided'}</div>
+            <div className="vitals-value"><strong style={{ color: '#5C6B64' }}>Temp:</strong> {vitals.temp ? vitals.temp.replace(/°[FC].*/, '') + (vitals.tempUnit || '°F') : 'Not provided'}</div>
             <div className="vitals-value"><strong style={{ color: '#5C6B64' }}>Height / Weight:</strong> {[vitals.height ? `${vitals.height}cm` : null, vitals.weight ? `${vitals.weight}kg` : null].filter(Boolean).join(' / ') || 'Not provided'}</div>
             <div className="vitals-value"><strong style={{ color: '#5C6B64' }}>BP / Pulse:</strong> {[vitals.bp, vitals.pulse ? `${vitals.pulse} bpm` : null].filter(Boolean).join(' / ') || 'Not provided'}</div>
           </div>

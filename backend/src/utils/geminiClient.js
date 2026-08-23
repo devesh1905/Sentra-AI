@@ -21,12 +21,12 @@ export async function generateGeminiJson({
   prompt,
   history = [],
   agentName = 'GeminiAgent',
-  maxTokens = 250,
+  maxTokens = 1500,
   modelOverride = null
 }) {
   const ai = getGenAIInstance();
-  // Using gemini-2.0-flash for ultra-low-latency response (~200-400ms)
-  const modelName = modelOverride || 'gemini-2.0-flash';
+  // Using gemini-3.6-flash for fast, high-quality responses
+  const modelName = modelOverride || 'gemini-3.6-flash';
   
   console.log(`\n=================== [${agentName} REQUEST] ===================`);
   console.log(`Model: ${modelName}`);
@@ -55,9 +55,9 @@ export async function generateGeminiJson({
   try {
     result = await model.generateContent({ contents });
   } catch (err) {
-    console.warn(`[${agentName}] gemini-2.0-flash failed, retrying with gemini-1.5-flash:`, err.message);
+    console.warn(`[${agentName}] gemini-3.6-flash failed, retrying with gemini-2.5-flash:`, err.message);
     const fallbackModel = ai.getGenerativeModel({
-      model: 'gemini-1.5-flash',
+      model: 'gemini-2.5-flash-lite',
       systemInstruction: systemInstruction,
       generationConfig: {
         responseMimeType: 'application/json',
@@ -73,11 +73,19 @@ export async function generateGeminiJson({
   console.log(`\n------------------- [${agentName} RAW LLM RESPONSE] -------------------`);
   console.log(rawText);
 
-  const cleanedText = rawText
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/\s*```$/i, '')
+  // Robust JSON extraction: strip markdown fences, find first {...} or [...] block
+  let cleanedText = rawText
+    .replace(/^```(?:json)?\s*/im, '')
+    .replace(/\s*```\s*$/im, '')
     .trim();
+
+  // If still not parseable, try to extract first JSON object or array
+  if (cleanedText[0] !== '{' && cleanedText[0] !== '[') {
+    const objMatch = cleanedText.match(/\{[\s\S]*\}/);
+    const arrMatch = cleanedText.match(/\[[\s\S]*\]/);
+    if (objMatch) cleanedText = objMatch[0];
+    else if (arrMatch) cleanedText = arrMatch[0];
+  }
 
   const parsed = JSON.parse(cleanedText);
   console.log(`\n------------------- [${agentName} PARSED OBJECT] -------------------`);

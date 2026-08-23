@@ -1290,6 +1290,56 @@ body {
   font-family: var(--font-sans);
 }
 
+/* AI Thinking Loader — replaces mic button while awaiting AI response */
+.ai-thinking-loader {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0F6B5C 0%, #0A4F44 100%);
+  border: 4px solid #FFFFFF;
+  box-shadow: 0 6px 20px rgba(15, 107, 92, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.ai-thinking-ring {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 3px solid rgba(15, 107, 92, 0.25);
+  border-top-color: var(--accent-teal);
+  animation: spin-ring 1.1s linear infinite;
+}
+
+@keyframes spin-ring {
+  to { transform: rotate(360deg); }
+}
+
+.ai-waveform {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 32px;
+}
+
+.ai-wave-bar {
+  display: block;
+  width: 4px;
+  height: 100%;
+  background: #FFFFFF;
+  border-radius: 2px;
+  transform-origin: center bottom;
+  animation: wave-bounce 0.9s ease-in-out infinite alternate;
+  opacity: 0.9;
+}
+
+@keyframes wave-bounce {
+  0%   { transform: scaleY(0.25); opacity: 0.5; }
+  100% { transform: scaleY(1);    opacity: 1;   }
+}
+
 /* 3. Small Collapsible Chat Box Below Mic with Rounded Edges */
 .collapsible-chat-wrapper {
   width: 100%;

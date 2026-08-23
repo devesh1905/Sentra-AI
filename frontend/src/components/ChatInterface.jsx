@@ -15,7 +15,7 @@ export const INTAKE_QUESTIONS_BY_LANG = {
     { key: 'weight', label: "Weight (kg)?", required: false, type: 'number', placeholder: 'e.g. 70 (or click Skip)' },
     { key: 'bp', label: "Blood pressure? (e.g. 120/80)", required: false, type: 'text', placeholder: 'e.g. 120/80 (or click Skip)' },
     { key: 'pulse', label: "Pulse/heart rate (bpm)?", required: false, type: 'number', placeholder: 'e.g. 72 (or click Skip)' },
-    { key: 'waitTime', label: "Estimated waiting time (in minutes)?", required: false, type: 'number', placeholder: 'e.g. 15 (or click Skip)' }
+    { key: 'symptoms', label: "Thank you! Demographics and vitals recorded. What symptoms or health concerns bring you in today?", required: true, type: 'text', placeholder: 'Describe your symptoms...' }
   ],
   hi: [
     { key: 'name', label: "मरीज़ का पूरा नाम क्या है?", required: true, type: 'text', placeholder: 'जैसे: रमेश कुमार' },
@@ -27,7 +27,7 @@ export const INTAKE_QUESTIONS_BY_LANG = {
     { key: 'weight', label: "वजन (किग्रा)?", required: false, type: 'number', placeholder: 'जैसे: 70 (या Skip दबाएं)' },
     { key: 'bp', label: "रक्तचाप (BP)?", required: false, type: 'text', placeholder: 'जैसे: 120/80 (या Skip दबाएं)' },
     { key: 'pulse', label: "पल्स / हृदय गति (bpm)?", required: false, type: 'number', placeholder: 'जैसे: 72 (या Skip दबाएं)' },
-    { key: 'waitTime', label: "अनुमानित प्रतीक्षा समय (मिनटों में)?", required: false, type: 'number', placeholder: 'जैसे: 15 (या Skip दबाएं)' }
+    { key: 'symptoms', label: "धन्यवाद! जनसांख्यिकी और महत्वपूर्ण आंकड़े दर्ज किए गए। आज क्या लक्षण या स्वास्थ्य चिंताएं हैं?", required: true, type: 'text', placeholder: 'अपने लक्षणों का वर्णन करें...' }
   ],
   ta: [
     { key: 'name', label: "நோயாளியின் முழுப் பெயர் என்ன?", required: true, type: 'text', placeholder: 'எ.கா. குமார்' },
@@ -39,7 +39,7 @@ export const INTAKE_QUESTIONS_BY_LANG = {
     { key: 'weight', label: "எடை (கிலோ)?", required: false, type: 'number', placeholder: 'எ.கா. 70 (அல்லது Skip அழுத்தவும்)' },
     { key: 'bp', label: "இரத்த அழுத்தம் (BP)?", required: false, type: 'text', placeholder: 'எ.கா. 120/80 (அல்லது Skip அழுத்தவும்)' },
     { key: 'pulse', label: "நாடித் துடிப்பு (Pulse bpm)?", required: false, type: 'number', placeholder: 'எ.கா. 72 (அல்லது Skip அழுத்தவும்)' },
-    { key: 'waitTime', label: "எதிர்பார்க்கப்படும் காத்திருப்பு நேரம் (நிமிடங்களில்)?", required: false, type: 'number', placeholder: 'எ.கா. 15 (அல்லது Skip அழுத்தவும்)' }
+    { key: 'symptoms', label: "நன்றி! விவரங்கள் பதிவு செய்யப்பட்டன. இன்று உங்களுக்கு என்ன அறிகுறிகள் அல்லது சுகாதார கவலைகள் உள்ளன?", required: true, type: 'text', placeholder: 'உங்கள் அறிகுறிகளை விவரிக்கவும்...' }
   ]
 };
 
@@ -86,11 +86,19 @@ export default function ChatInterface({
   const [usedMicForLastMsg, setUsedMicForLastMsg] = useState(false);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [isChatExpanded, setIsChatExpanded] = useState(false);
+  const [lastSubmittedText, setLastSubmittedText] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
   const currentAudioRef = useRef(null);
   const inputMessageRef = useRef('');
+  const submitTimerRef = useRef(null);
+  const lastSubmittedStepRef = useRef(null);
+  // Prevents onend from double-submitting when toggleListening already handled the result
+  const handledByToggleRef = useRef(false);
+  // Prevents late onresult callbacks from re-filling the buffer after manual stop
+  const stopReceivingResultsRef = useRef(false);
 
   const currentLang = selectedLanguage || 'en';
   const intakeQuestions = INTAKE_QUESTIONS_BY_LANG[currentLang] || INTAKE_QUESTIONS_BY_LANG.en;
@@ -107,6 +115,27 @@ export default function ChatInterface({
     scrollToBottom();
   }, [messages, isLoading, intakeStep, stage]);
 
+  useEffect(() => {
+    return () => {
+      if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+    };
+  }, []);
+
+  // Wipe speech buffer and reset submit lock when moving to next intake question
+  useEffect(() => {
+    inputMessageRef.current = '';
+    setInputMessage('');
+    setIsListening(false);
+    lastSubmittedStepRef.current = null;
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch (_) {}
+    }
+  }, [intakeStep, stage]);
+
+  const processSubmissionRef = useRef(null);
+
   // Speech Recognition Setup & Language Binding (Skip if clinician view)
   useEffect(() => {
     if (isClinicianView) return;
@@ -120,8 +149,10 @@ export default function ChatInterface({
       recognition.lang = langCodeMap[currentLang] || 'en-US';
 
       recognition.onresult = (event) => {
+        // Skip late-arriving results after a manual stop
+        if (stopReceivingResultsRef.current) return;
         let transcript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        for (let i = 0; i < event.results.length; i++) {
           transcript += event.results[i][0].transcript;
         }
         setInputMessage(transcript);
@@ -131,15 +162,27 @@ export default function ChatInterface({
       recognition.onerror = (event) => {
         console.warn('Speech recognition error:', event.error);
         setIsListening(false);
+        stopReceivingResultsRef.current = false;
+        handledByToggleRef.current = false;
       };
 
       recognition.onend = () => {
         setIsListening(false);
+        stopReceivingResultsRef.current = false;
+        // If toggleListening already handled the submission, skip onend auto-submit
+        if (handledByToggleRef.current) {
+          handledByToggleRef.current = false;
+          inputMessageRef.current = '';
+          setInputMessage('');
+          return;
+        }
         if (inputMessageRef.current.trim()) {
           const textToSubmit = inputMessageRef.current.trim();
           inputMessageRef.current = '';
           setInputMessage('');
-          processSubmission(textToSubmit, true);
+          if (processSubmissionRef.current) {
+            processSubmissionRef.current(textToSubmit, true);
+          }
         }
       };
 
@@ -243,7 +286,35 @@ export default function ChatInterface({
   }, [messages.length, selectedLanguage, isClinicianView, isMuted, usedMicForLastMsg]);
 
   const processSubmission = (text, isFromMic = false) => {
-    if (!text || isLoading || stage === 'done') return;
+    if (!text || !text.trim() || isLoading || stage === 'done') return;
+    const cleanText = text.trim();
+    const lowerText = cleanText.toLowerCase();
+
+    // Prevent trailing speech buffer from submitting twice for the same intake step
+    if (isIntakePhase && lastSubmittedStepRef.current === intakeStep) {
+      inputMessageRef.current = '';
+      setInputMessage('');
+      return;
+    }
+
+    setInputMessage('');
+    inputMessageRef.current = '';
+
+    // Voice / Text Skip command check for optional intake questions
+    if (isIntakePhase && currentQuestion && !currentQuestion.required) {
+      if (['skip', 'pass', 'next', 'skip question', 'pass question', 'skip it', 'next question'].includes(lowerText)) {
+        handleSkip();
+        return;
+      }
+    }
+
+    setLastSubmittedText(cleanText);
+    setIsSubmitting(true);
+
+    if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+    submitTimerRef.current = setTimeout(() => {
+      setIsSubmitting(false);
+    }, 1200);
 
     if (isFromMic) {
       setUsedMicForLastMsg(true);
@@ -253,27 +324,47 @@ export default function ChatInterface({
     }
 
     if (isIntakePhase && currentQuestion) {
-      onIntakeSubmit(currentQuestion.key, text, tempUnit);
+      lastSubmittedStepRef.current = intakeStep;
+      if (typeof onIntakeSubmit === 'function') {
+        onIntakeSubmit(currentQuestion.key, cleanText, tempUnit);
+      }
     } else {
-      onSendMessage(text);
+      if (typeof onSendMessage === 'function') {
+        onSendMessage(cleanText);
+      }
     }
-    setInputMessage('');
-    inputMessageRef.current = '';
   };
+
+  // Keep processSubmissionRef fresh on every render to eliminate stale closure bugs in Web Speech listeners
+  processSubmissionRef.current = processSubmission;
 
   const toggleListening = () => {
     if (!recognitionRef.current || isClinicianView) return;
 
     if (isListening) {
-      recognitionRef.current.stop();
+      // Signal: we are handling the result manually — onend should skip auto-submit
+      handledByToggleRef.current = true;
+      stopReceivingResultsRef.current = true;
+      try {
+        recognitionRef.current.stop();
+      } catch (_) {}
       setIsListening(false);
       if (inputMessageRef.current.trim()) {
         const textToSubmit = inputMessageRef.current.trim();
         inputMessageRef.current = '';
         setInputMessage('');
-        processSubmission(textToSubmit, true);
+        if (processSubmissionRef.current) {
+          processSubmissionRef.current(textToSubmit, true);
+        }
+      } else {
+        // Nothing to submit — reset the flag so onend doesn't block next time
+        handledByToggleRef.current = false;
+        stopReceivingResultsRef.current = false;
       }
     } else {
+      // Starting a new recording — reset all guards
+      handledByToggleRef.current = false;
+      stopReceivingResultsRef.current = false;
       try {
         inputMessageRef.current = '';
         setInputMessage('');
@@ -281,6 +372,10 @@ export default function ChatInterface({
         setIsListening(true);
       } catch (err) {
         console.warn('Could not start recognition:', err);
+        try {
+          recognitionRef.current.stop();
+        } catch (_) {}
+        setIsListening(false);
       }
     }
   };
@@ -450,7 +545,7 @@ export default function ChatInterface({
               placeholder={isIntakePhase && currentQuestion ? currentQuestion.placeholder || "Type receptionist response..." : "Type symptoms or intake details..."}
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
-              disabled={isLoading || stage === 'done'}
+              disabled={isLoading}
               autoFocus
             />
 
@@ -464,7 +559,7 @@ export default function ChatInterface({
             <button
               type="submit"
               className="send-btn"
-              disabled={isLoading || !inputMessage.trim() || stage === 'done'}
+              disabled={isLoading || !inputMessage.trim()}
             >
               <Send size={14} />
               <span>Send</span>
@@ -525,6 +620,8 @@ export default function ChatInterface({
             <div className="transcription-text">
               {isListening
                 ? inputMessage || (currentLang === 'hi' ? 'बोलें... आपका वाक्य यहाँ दिखाई देगा' : currentLang === 'ta' ? 'பேசுங்கள்... உங்கள் உரை இங்கு தோன்றும்' : 'Speak now... your speech will transcribe live here')
+                : isSubmitting
+                ? `✓ Recorded: "${lastSubmittedText}"`
                 : activePromptText}
             </div>
 
@@ -535,61 +632,85 @@ export default function ChatInterface({
             )}
           </div>
 
-          {/* 2. CENTRAL BIG MICROPHONE BUTTON IN THE MIDDLE */}
+          {/* 2. CENTRAL BIG MICROPHONE BUTTON — or AI THINKING INDICATOR */}
           <div className="central-mic-wrapper">
-            <button
-              type="button"
-              className={`central-mic-btn ${isListening ? 'listening' : ''}`}
-              onClick={toggleListening}
-              disabled={isLoading || stage === 'done'}
-              title={isListening ? 'Stop recording' : 'Tap to speak answer'}
-            >
-              {isListening ? <MicOff size={40} /> : <Mic size={40} />}
-            </button>
+            {isLoading ? (
+              /* AI THINKING LOADER — replaces mic while waiting for AI response */
+              <div className="ai-thinking-loader" title="Sentra AI is processing your response...">
+                <div className="ai-thinking-ring" />
+                <div className="ai-waveform">
+                  {[0.6, 1, 0.7, 1.2, 0.5, 1.1, 0.8, 1.3, 0.6, 1].map((h, i) => (
+                    <span
+                      key={i}
+                      className="ai-wave-bar"
+                      style={{ animationDelay: `${i * 0.1}s`, transform: `scaleY(${h})` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={`central-mic-btn ${isListening ? 'listening' : ''}`}
+                onClick={toggleListening}
+                disabled={isLoading}
+                title={isListening ? 'Stop recording' : 'Tap to speak answer'}
+              >
+                {isListening ? <MicOff size={40} /> : <Mic size={40} />}
+              </button>
+            )}
             <span className="central-mic-caption">
-              {isListening
+              {isLoading
+                ? (currentLang === 'hi' ? 'सेंट्रा AI सोच रहा है...' : currentLang === 'ta' ? 'சென்ட்ரா AI யோசிக்கிறது...' : 'Sentra AI is thinking...')
+                : isListening
                 ? (currentLang === 'hi' ? 'रोकने के लिए दबाएं' : currentLang === 'ta' ? 'நிறுத்த அழுத்தவும்' : 'Recording... Tap to stop')
-                : (currentLang === 'hi' ? 'बोलने के लिए माइक दबाएं' : currentLang === 'ta' ? 'பேச மைक्के அழுத்தவும்' : 'Tap microphone to speak')}
+                : (currentLang === 'hi' ? 'बोलने के लिए माइक दबाएं' : currentLang === 'ta' ? 'பேச மைக்கை அழுத்தவும்' : 'Tap microphone to speak')}
             </span>
           </div>
 
-          {/* QUICK TAP CHIPS (Gender, Temp unit, Sample prompts) */}
-          {isIntakePhase && currentQuestion?.type === 'gender' && (
-            <div className="quick-prompts" style={{ margin: '0 auto 8px auto', justifyContent: 'center' }}>
-              {(currentLang === 'hi'
-                ? ['पुरुष', 'महिला', 'अन्य']
-                : currentLang === 'ta'
-                ? ['ஆண்', 'பெண்', 'மற்றவை']
-                : ['Male', 'Female', 'Other']
-              ).map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  className="quick-chip gender-chip"
-                  style={{ padding: '8px 16px', borderRadius: '12px', fontSize: '0.88rem' }}
-                  onClick={() => handleGenderSelect(g)}
-                >
-                  {g}
-                </button>
-              ))}
-            </div>
-          )}
+          {/* QUICK TAP CHIPS (Gender, Temp unit, Skip Question for all optional steps) */}
+          {isIntakePhase && currentQuestion && (
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              {currentQuestion.type === 'gender' && (
+                (currentLang === 'hi'
+                  ? ['पुरुष', 'महिला', 'अन्य']
+                  : currentLang === 'ta'
+                  ? ['ஆண்', 'பெண்', 'மற்றவை']
+                  : ['Male', 'Female', 'Other']
+                ).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    className="quick-chip gender-chip"
+                    style={{ padding: '8px 16px', borderRadius: '12px', fontSize: '0.88rem' }}
+                    onClick={() => handleGenderSelect(g)}
+                  >
+                    {g}
+                  </button>
+                ))
+              )}
 
-          {isIntakePhase && currentQuestion?.type === 'temp' && (
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-              <button
-                type="button"
-                className="skip-btn mono-text"
-                style={{ padding: '6px 12px', borderRadius: '10px' }}
-                onClick={() => setTempUnit(tempUnit === '°F' ? '°C' : '°F')}
-              >
-                <Thermometer size={14} />
-                <span>Unit: {tempUnit}</span>
-              </button>
+              {currentQuestion.type === 'temp' && (
+                <button
+                  type="button"
+                  className="skip-btn mono-text"
+                  style={{ padding: '6px 14px', borderRadius: '10px' }}
+                  onClick={() => setTempUnit(tempUnit === '°F' ? '°C' : '°F')}
+                >
+                  <Thermometer size={14} />
+                  <span>Unit: {tempUnit}</span>
+                </button>
+              )}
+
               {!currentQuestion.required && (
-                <button type="button" className="skip-btn" style={{ padding: '6px 12px', borderRadius: '10px' }} onClick={handleSkip}>
+                <button
+                  type="button"
+                  className="skip-btn"
+                  style={{ padding: '6px 14px', borderRadius: '10px', backgroundColor: '#EBF3F0', color: '#0F6B5C', fontWeight: 600 }}
+                  onClick={handleSkip}
+                >
                   <SkipForward size={14} />
-                  <span>Skip</span>
+                  <span>Skip Question</span>
                 </button>
               )}
             </div>
@@ -649,7 +770,7 @@ export default function ChatInterface({
                     placeholder="Or type response here..."
                     value={inputMessage}
                     onChange={(e) => setInputMessage(e.target.value)}
-                    disabled={isLoading || stage === 'done'}
+                    disabled={isLoading}
                   />
 
                   {isIntakePhase && currentQuestion && !currentQuestion.required && (
@@ -662,7 +783,7 @@ export default function ChatInterface({
                   <button
                     type="submit"
                     className="send-btn"
-                    disabled={isLoading || !inputMessage.trim() || stage === 'done'}
+                    disabled={isLoading || !inputMessage.trim()}
                   >
                     <Send size={14} />
                     <span>Send</span>
