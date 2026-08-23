@@ -367,6 +367,33 @@ export default function App() {
     }, 1500);
     // -----------------------------------------------------------------------------------
 
+    const activeLang = selectedLanguage || 'en';
+    const langQuestions = INTAKE_QUESTIONS_BY_LANG[activeLang] || INTAKE_QUESTIONS_BY_LANG.en;
+    const currentQ = langQuestions[intakeStep];
+
+    // NUMERIC VALIDATION: Reject non-numeric input for number/temp fields
+    if (rawVal && rawVal.trim() !== '') {
+      if (currentQ && (currentQ.type === 'number' || currentQ.type === 'temp')) {
+        const hasNumbers = /\d/.test(rawVal);
+        if (!hasNumbers) {
+          const errorMsg = activeLang === 'hi' ? 'कृपया एक मान्य संख्या (number) दर्ज करें।' :
+                           activeLang === 'ta' ? 'தயவுசெய்து சரியான எண்ணை உள்ளிடவும்.' :
+                           'I misheard that. Could you please provide a valid number?';
+          setMessages((prev) => [
+            ...prev,
+            { role: 'user', content: rawVal },
+            { role: 'assistant', content: errorMsg }
+          ]);
+          
+          setTimeout(() => {
+            intakeSubmitLockRef.current = false;
+            if (intakeSubmitLockTimerRef.current) clearTimeout(intakeSubmitLockTimerRef.current);
+          }, 800);
+          return;
+        }
+      }
+    }
+
     const isVital = ['temp', 'height', 'weight', 'bp', 'pulse'].includes(key);
     const displayVal = rawVal || '(Skipped)';
 
@@ -526,8 +553,6 @@ export default function App() {
       }
     }
 
-    const activeLang = selectedLanguage || 'en';
-    const langQuestions = INTAKE_QUESTIONS_BY_LANG[activeLang] || INTAKE_QUESTIONS_BY_LANG.en;
 
     const nextStep = intakeStep + 1;
 
